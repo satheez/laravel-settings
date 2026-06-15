@@ -1,67 +1,101 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Satheez\LaravelSettings;
 
-use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
-use Satheez\LaravelSettings\Helpers\Crypt;
-use Satheez\LaravelSettings\Helpers\Transform;
+use Satheez\LaravelSettings\Contracts\Settings;
+use Satheez\LaravelSettings\Cache\SettingsCache;
+use Satheez\LaravelSettings\Codecs\PayloadCodec;
+use Satheez\LaravelSettings\Codecs\LegacyPayloadDecoder;
+use Satheez\LaravelSettings\Support\SettingKeyValidator;
+use Satheez\LaravelSettings\Exceptions\InvalidSettingKey;
+use Satheez\LaravelSettings\Storage\DatabaseSettingsStore;
 
-class LaravelSettings
+final readonly class LaravelSettings implements Settings
 {
-    /**
-     * @param  string  $key
-     * @param $default
-     * @return mixed
-     */
-    public function get(string $key, $default = null)
+    public function __construct(
+        private DatabaseSettingsStore $store,
+        private SettingsCache $cache,
+        private PayloadCodec $codec,
+        private LegacyPayloadDecoder $legacyDecoder,
+        private SettingKeyValidator $keyValidator,
+    ) {}
+
+    public function get(string $key, mixed $default = null): mixed
     {
-        if ($this->isCacheable() && $value = cache()->get($this->cacheKey($key))) {
-            return $value;
-        }
+        $this->keyValidator->validate($key);
 
-        $value = optional(DB::table('settings')->where('key', $key)->first())->value;
-        if (empty($value)) {
-            return $default;
-        }
-
-        $value = Transform::unserialize($value);
-        $originalValue = $this->isCryptable() ? Crypt::decrypt($value) : $value;
-        if ($this->isCacheable()) {
-            cache()->set($this->cacheKey($key), $originalValue, config('laravel-settings.cache.ttl'));
-        }
-
-        return $originalValue;
-    }
-
-    /**
-     * @param  string  $key
-     * @param  mixed  $value
-     * @return void
-     */
-    public function set(string $key, mixed $value)
-    {
-        if ($this->isCacheable()) {
-            cache()->set($this->cacheKey($key), $value, config('laravel-settings.cache.ttl'));
-        }
-
-        DB::table('settings')->updateOrInsert(['key' => $key],
-            [
-                'updated_at' => Carbon::now(),
-                'value' => Transform::serialize($this->isCryptable() ? Crypt::encrypt($value) : $value),
-            ]
+        $payload = $this->cache->remember(
+            $key,
+            fn (): ?string => $this->store->find($key),
         );
+
+        return $payload === null ? $default : $this->decode($payload);
+    }
+
+    public function set(string $key, mixed $value): void
+    {
+        $this->setMany([$key => $value]);
+    }
+
+    public function setMany(array $values): void
+    {
+        if ($values === []) {
+            return;
+        }
+
+        $payloads = [];
+
+        foreach ($values as $key => $value) {
+            if (! is_string($key)) {
+                throw InvalidSettingKey::notString();
+            }
+
+            $this->keyValidator->validate($key);
+            $payloads[$key] = $this->codec->encode($value);
+        }
+
+        $this->store->transaction(fn () => $this->store->upsert($payloads));
+
+        foreach ($payloads as $key => $payload) {
+            $this->cache->put($key, $payload);
+        }
+    }
+
+    public function has(string $key): bool
+    {
+        $this->keyValidator->validate($key);
+
+        return $this->cache->remember(
+            $key,
+            fn (): ?string => $this->store->find($key),
+        ) !== null;
+    }
+
+    public function forget(string $key): bool
+    {
+        $this->keyValidator->validate($key);
+
+        $deleted = $this->store->transaction(fn (): bool => $this->store->delete($key));
+        $this->cache->forget($key);
+
+        return $deleted;
+    }
+
+    public function all(): array
+    {
+        $settings = [];
+
+        foreach ($this->store->all() as $key => $payload) {
+            $settings[$key] = $this->decode($payload);
+        }
+
+        return $settings;
     }
 
     /**
-     * Get/set settings data
-     * Assumed, if the parameter value is string, then it is a get method,
-     * Otherwise it is a set method
-     * Ex. Get -> settings('service.refresh_token')
-     *    Post -> settings(['service.refresh_token' => 'xxxyyyzzz'])
-     *
-     * @param  string|array  $parameter
-     * @return mixed
+     * @param  string|array<string, mixed>  $parameter
      */
     public function settings(string|array $parameter): mixed
     {
@@ -69,37 +103,15 @@ class LaravelSettings
             return $this->get($parameter);
         }
 
-        foreach ($parameter as $key => $value) {
-            $this->set($key, $value);
-        }
+        $this->setMany($parameter);
 
         return true;
     }
 
-    /**
-     * @param  string  $key
-     * @return string
-     */
-    private function cacheKey(string $key): string
+    private function decode(string $payload): mixed
     {
-        return "laravel-settings|table|{$key}";
-    }
-
-    /**
-     * @return bool
-     */
-    private function isCryptable(): bool
-    {
-        return config('laravel-settings.cache.enabled');
-    }
-
-    /**
-     * Is cacheable data
-     *
-     * @return bool
-     */
-    private function isCacheable(): bool
-    {
-        return config('laravel-settings.cache.enabled');
+        return $this->codec->isVersioned($payload)
+            ? $this->codec->decode($payload)
+            : $this->legacyDecoder->decode($payload);
     }
 }

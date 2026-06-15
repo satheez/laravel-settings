@@ -1,16 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Satheez\LaravelSettings\Facades;
 
-use Illuminate\Support\Facades\Facade;
-
 /**
- * @see \Satheez\LaravelSettings\LaravelSettings
+ * @deprecated Use {@see Settings} instead.
  */
-class LaravelSettings extends Facade
-{
-    protected static function getFacadeAccessor()
-    {
-        return 'settings';
-    }
-}
+final class LaravelSettings extends Settings {}

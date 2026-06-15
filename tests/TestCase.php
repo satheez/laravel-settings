@@ -1,30 +1,50 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Satheez\LaravelSettings\Tests;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Schema\Blueprint;
 use Orchestra\Testbench\TestCase as Orchestra;
 use Satheez\LaravelSettings\LaravelSettingsServiceProvider;
 
-class TestCase extends Orchestra
+abstract class TestCase extends Orchestra
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
-        $this->artisan('migrate', ['--database' => 'testing']);
+
+        Schema::create('settings', static function (Blueprint $table): void {
+            $table->id();
+            $table->string('key')->unique();
+            $table->text('value');
+            $table->timestamps();
+        });
     }
 
-    protected function getPackageProviders($app)
+    /**
+     * @param  Application  $app
+     * @return array<class-string>
+     */
+    protected function getPackageProviders($app): array
     {
         return [LaravelSettingsServiceProvider::class];
     }
 
-    public function getEnvironmentSetUp($app)
+    /**
+     * @param  Application  $app
+     */
+    protected function defineEnvironment($app): void
     {
-        config()->set('database.default', 'testing');
-        $migration = include __DIR__.'/../database/migrations/create_settings_table.php.stub';
-        $migration->up();
+        $app['config']->set('app.key', 'base64:WUx6WFFRVWJ2cW40T3ZzcjJIZ0JPMGlWcDd2aGtqem8=');
+        $app['config']->set('cache.default', 'array');
+        $app['config']->set('database.default', 'testing');
+        $app['config']->set('database.connections.testing', [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+        ]);
     }
 }
