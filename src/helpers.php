@@ -1,43 +1,45 @@
 <?php
 
-if (! function_exists('settings')) {
+declare(strict_types=1);
 
+use Satheez\LaravelSettings\Contracts\Settings;
+
+if (! function_exists('settings')) {
     /**
-     * Get/set settings data
-     * Assumed, if the parameter value is string, then it is a get method,
-     * Otherwise it is a set method
-     * Ex. Get -> settings('service.refresh_token')
-     *    Post -> settings(['service.refresh_token' => 'xxxyyyzzz'])
+     * @param  string|array<string, mixed>  $parameter
      *
-     * @param  string|array  $parameter
-     * @return mixed
+     * @deprecated Inject {@see Settings} or use the Settings facade.
      */
     function settings(string|array $parameter): mixed
     {
-        return app()->get('settings')->settings($parameter);
+        $settings = app(Settings::class);
+
+        if (is_string($parameter)) {
+            return $settings->get($parameter);
+        }
+
+        $settings->setMany($parameter);
+
+        return true;
     }
 }
 
 if (! function_exists('settings_get')) {
     /**
-     * @param  string  $key
-     * @param  mixed|null  $default
-     * @return mixed
+     * @deprecated Inject {@see Settings} or use the Settings facade.
      */
-    function settings_get(string $key, $default = null): mixed
+    function settings_get(string $key, mixed $default = null): mixed
     {
-        return app()->get('settings')->get($key, $default);
+        return app(Settings::class)->get($key, $default);
     }
 }
 
 if (! function_exists('settings_set')) {
     /**
-     * @param  string  $key
-     * @param $value
-     * @return void
+     * @deprecated Inject {@see Settings} or use the Settings facade.
      */
-    function settings_set(string $key, $value): void
+    function settings_set(string $key, mixed $value): void
     {
-        app()->get('settings')->set($key, $value);
+        app(Settings::class)->set($key, $value);
     }
 }

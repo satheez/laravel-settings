@@ -1,20 +1,55 @@
 <?php
 
-use Illuminate\Database\Migrations\Migration;
+declare(strict_types=1);
+
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
-use \Illuminate\Support\Facades\DB;
+use Illuminate\Database\Migrations\Migration;
 
 return new class extends Migration
 {
-    public function up()
+    public function up(): void
     {
-        Schema::create('settings', function (Blueprint $table) {
+        Schema::connection($this->connection())->create($this->table(), static function (Blueprint $table): void {
             $table->id();
-            $table->string('key')->unique()->index();
+            $table->string('key')->unique();
             $table->text('value');
-            $table->dateTime('created_at')->default(DB::raw('CURRENT_TIMESTAMP'));
-            $table->dateTime('updated_at')->nullable();
+            $table->timestamps();
         });
+    }
+
+    public function down(): void
+    {
+        Schema::connection($this->connection())->dropIfExists($this->table());
+    }
+
+    private function connection(): ?string
+    {
+        $connection = config('laravel-settings.connection');
+
+        if ($connection === null || $connection === '') {
+            return null;
+        }
+
+        if (! is_string($connection)) {
+            throw new LogicException(
+                'Configuration [laravel-settings.connection] must be a string or null.',
+            );
+        }
+
+        return $connection;
+    }
+
+    private function table(): string
+    {
+        $table = config('laravel-settings.table', 'settings');
+
+        if (! is_string($table) || $table === '') {
+            throw new LogicException(
+                'Configuration [laravel-settings.table] must be a non-empty string.',
+            );
+        }
+
+        return $table;
     }
 };
