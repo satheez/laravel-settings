@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Laravel\Prompts\Prompt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Satheez\LaravelSettings\Contracts\Settings;
@@ -92,6 +93,9 @@ it('rejects invalid chunk sizes', function (mixed $chunk): void {
 
 it('requires confirmation in production unless forced', function (): void {
     app()->instance('env', 'production');
+
+    // Laravel only turns this on in the testing environment, and expectsConfirmation() needs it.
+    Prompt::fallbackWhen(true);
 
     $this->artisan('laravel-settings:migrate')
         ->expectsConfirmation('Are you sure you want to run this command?', 'no')

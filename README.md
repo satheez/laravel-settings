@@ -6,6 +6,8 @@
 
 A focused, database-backed key-value settings store for Laravel.
 
+Website: https://satheez.dev/projects/laravel-settings/
+
 ## Requirements
 
 - PHP 8.3 or newer
